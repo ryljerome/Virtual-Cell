@@ -3,6 +3,7 @@ import numpy as np
 import scanpy as sc
 import torch
 import torch.nn as nn
+from torch.utils.data import DataLoader, Dataset
 
 RUN = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 RANDOM_SEED = 42
@@ -12,6 +13,49 @@ MAX_EPOCHS = 10
 BATCH_SIZE = 256
 
 np.random.seed(RANDOM_SEED)
+
+# define class for dataset
+class PerturbationDataset(dataset):
+    def __init__(self, ctrl_expr, pert_genes, target_expr, gene_to_emb):
+        self.ctrl_expr = torch.tensor(ctrl_expr, dtype=torch.float32)
+        self.pert_genes = pert_genes
+        self.target_expr = torch.tensor(target_expr, dtype=torch.float32)
+        self.gene_to_emb = gene_to_emb
+
+    def __len__(self):
+        return len(self.pert_genes)  # to determine how long the dataset is
+
+    def __getitem__(self, idx):  # this is ran every time a sample is called for training
+        pert_gene = self.pert_genes[idx]
+        pert_emb = torch.tensor(self.gene_to_emb[pert_gene], dtype=torch.float32)
+
+        target_expr = self.target_expr[idx]  # it's alr a tensor from earlier conversion
+
+        # want to randomly pick ctrl samples
+        ctrl_idx = np.random.randit(0, self.ctrl_expr.size(0))
+        ctrl_expr = self.ctrl_expr[ctrl_idx]
+
+        return ctrl_expr, pert_emb, target_expr
+
+# define the model class
+class VirtualCellModel(nn.Module):
+    def __init__(self, expr_dim, emb_dim, hidden_dim):
+        super(VirtualCellModel, self).__init__()
+
+        # first layer of the model
+        # takes in the expr and emb vectors and outputs the hidden vector
+        self.fc1 = nn.Linear(expr_dim + emb_dim, hidden_dim)
+
+        # second layer/final layer
+        # takes in the previous output hidden layer and upsamples back to expr
+        self.fc2 = nn.Linear(hidden_dim, expr_dim)
+
+    def forward(self, ctrl_expr, pert_emb):
+        x = torch.cat([ctrl_expr, pert_emb], dim=1)  # concat the vectors for one large vector
+        # relu as activation function
+        x = torch.relu(self.fc1(x))  # then feed the vector into the first layer of nn
+        pred_expr = self.fc2(x)  # then feed into last layer to get final prediction vector
+        return pred_expr
 
 # load data
 adata = sc.read_h5ad('data/adata_Training.h5ad')  # read the local file into adata
@@ -52,6 +96,13 @@ y_val = adata[val_idx].X.toarray()
 # --> use embeddings: represent each gene as a vector of a fixed length
 # the vector reflects relationships between the genes
 
+# defining data loaders (train and val loaders)
+train_dataset = PerturbationDataset(X_ctrl, pert_train, y_train, gene_to_emb)  # gene_to_emb because we don't want strings
+val_dataset = PerturbationDataset(X_ctrl, pert_val, y_val, gene_to_emb)
+
+train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
+val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)  # validation dataset should be consistent
+
 # create model
 model_config = {
     "expr_dim":X_ctrl.shape[1],
@@ -78,14 +129,14 @@ for epoch in range(MAX_EPOCHS):
     # train loop
     train_loss = 0.0
     model.train()
-    for batch_ctrl_expr, batch_pert, batch_target_expr in train_loader:
+    for batch_ctrl_expr, batch_pert_emb, batch_target_expr in train_loader:
         optimizer.zero_grad()
 
         # providing the model the batch control expression and perturbation, 
         # should give us back predicted expression
-        pred_expr = model(batch_ctrl_expr, batch_pert)
+        pred_expr = model(batch_ctrl_expr, batch_pert_emb)
 
-        loss = criterion(pred_expr, batch_target_expr)
+        loss = criterion(pred_expr, batch_target_expr)  # evaluate
         train_loss += loss.item() * batch_ctrl_expr.size(0) # running sum
 
         loss.backward()
@@ -97,9 +148,9 @@ for epoch in range(MAX_EPOCHS):
     val_loss = 0.0
     model.eval()
     with torch.no_grad():
-        for batch_ctrl_expr, batch_pert, batch_target_expr in val_loader:
+        for batch_ctrl_expr, batch_pert_emb, batch_target_expr in val_loader:
 
-            pred_expr = model(batch_ctrl_expr, batch_pert)
+            pred_expr = model(batch_ctrl_expr, batch_pert_emb)
             
             loss = criterion(pred_expr, batch_target_expr)
             val_loss += loss.item() * batch_ctrl_expr.size(0)
