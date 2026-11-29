@@ -48,7 +48,7 @@ def get_gene_embeddings(path):
 
     return gene_to_emb
 
-RUN = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+RUN = datetime.now().strftime("%Y%m%d_%H%M%S")
 RANDOM_SEED = 42
 TRAIN_VAL_SPLIT = 0.8
 HIDDEN_DIM = 512
@@ -58,7 +58,7 @@ BATCH_SIZE = 256
 np.random.seed(RANDOM_SEED)
 
 # define class for dataset
-class PerturbationDataset(dataset):
+class PerturbationDataset(Dataset):
     def __init__(self, ctrl_expr, pert_genes, target_expr, gene_to_emb):
         self.ctrl_expr = torch.tensor(ctrl_expr, dtype=torch.float32)
         self.pert_genes = pert_genes
