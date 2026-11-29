@@ -4,6 +4,7 @@ import mygene
 import numpy as np
 import scanpy as sc
 import pandas as pd
+from pathlib import Path
 
 import torch
 import torch.nn as nn
@@ -21,13 +22,13 @@ from torch.utils.data import DataLoader, Dataset
 
 def get_gene_embeddings(path):
     # check is cached embeddings exist
-    cache_path = os.path.join(path, "gene_to_emb.pkl")
+    cache_path = Path(os.path.join(path, "gene_to_emb.pkl"))
     if os.path.exists(cache_path):
         return pd.read_pickle(cache_path)
     
-    emb = pd.read_csv(os.path.join(path, "ESM2/ESM2_emb.csv"), header=None)
+    emb = pd.read_csv(Path(os.path.join(path, "ESM2/ESM2_emb.csv")), header=None)
 
-    with open(os.path.join(path, "ESM2/ESM2_genelist.txt"), 'r') as f:
+    with open(Path(os.path.join(path, "ESM2/ESM2_genelist.txt")), 'r') as f:
         ids = [line.strip() for line in f]
     ids.remove('6248') # this gene was discontinued on ncbi 22-Oct-2026 and replaced w Gene ID: 84301
 
@@ -113,7 +114,7 @@ sc.pp.log1p(adata)  # log transform the data which is just ln(data + 1) to avoid
 
 # load gene embeddings
 print("Loading gene embeddings...")
-gene_to_emb = get_gene_embeddings("../../data")
+gene_to_emb = get_gene_embeddings("data")
 
 # our validation data will be split from the training data
 # 80% goes to training and 20% to val
@@ -124,17 +125,17 @@ print(f"Total genes: {len(genes)}")
 
 # filter for genes that have embeddings
 # we only want to train on perturbations that we have embeddings for
-genes = {genes for gene in genes if gene in gene_to_emb}
+genes = {gene for gene in genes if gene in gene_to_emb}
 print(f"Genes with embeddings: {len(genes)}")
 
 # sample 80% for training genes first, then take remaining genes for the validation set
-train_genes = np.random.choice(list(genes, size=int(len(genes)) * TRAIN_VAL_SPLIT), replace=False)
+train_genes = np.random.choice(list(genes), size=int(len(genes) * TRAIN_VAL_SPLIT), replace=False)
 print(f"Train genes: {len(train_genes)}")
-val_genes = list(genes - set(train_genes))
+val_genes = list(set(genes) - set(train_genes))
 print(f"Validation genes: {len(val_genes)}")
 
 # also do a sample split to mark which sample is in which group
-crtl_idx = adata.obs.target_gene == "non-targeting"
+ctrl_idx = adata.obs.target_gene == "non-targeting"
 train_idx = adata.obs.target_gene.isin(train_genes)
 val_idx = adata.obs.target_gene.isin(val_genes)
 
@@ -155,12 +156,9 @@ val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)  # va
 # create model
 model_config = {
     "expr_dim":X_ctrl.shape[1],
-    "emb_dim":...,
+    "emb_dim": len(next(iter(gene_to_emb.values()))),
     "hidden_dim":HIDDEN_DIM,
 }
-
-expr_dim = X_ctrl.shape[1]
-emb_dim = ...
 
 # architecture
 # expr + emb_dim -> hidden_dim -> expr_dim
