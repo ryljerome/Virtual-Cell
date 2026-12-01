@@ -63,7 +63,7 @@ class PerturbationDataset(Dataset):
     def __init__(self, ctrl_expr, pert_genes, target_expr, gene_to_emb):
         self.ctrl_expr = torch.tensor(ctrl_expr, dtype=torch.float32)
         self.pert_genes = pert_genes
-        self.target_expr = torch.tensor(target_expr, dtype=torch.float32)
+        self.target_expr = target_expr  # too large to convert to tensor in memory
         self.gene_to_emb = gene_to_emb
 
     def __len__(self):
@@ -73,10 +73,11 @@ class PerturbationDataset(Dataset):
         pert_gene = self.pert_genes[idx]
         pert_emb = torch.tensor(self.gene_to_emb[pert_gene], dtype=torch.float32)
 
-        target_expr = self.target_expr[idx]  # it's alr a tensor from earlier conversion
+        # need to convert to tensor here as the item is called
+        target_expr = torch.from_numpy(self.target_expr[idx]).float()
 
         # want to randomly pick ctrl samples
-        ctrl_idx = np.random.randit(0, self.ctrl_expr.size(0))
+        ctrl_idx = np.random.randint(0, self.ctrl_expr.size(0))
         ctrl_expr = self.ctrl_expr[ctrl_idx]
 
         return ctrl_expr, pert_emb, target_expr
