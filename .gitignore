@@ -1,0 +1,8 @@
+# Data and model outputs (large, regenerable)
+data/
+models/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/

@@ -1,17 +1,17 @@
 # import
-import os
-import mygene
 import numpy as np
 import scanpy as sc
-import pandas as pd
-from pathlib import Path
+
+from tqdm import tqdm
+from datetime import datetime
+from torch.utils.data import DataLoader
 
 import torch
 import torch.nn as nn
 
-from tqdm import tqdm
-from datetime import datetime
-from torch.utils.data import DataLoader, Dataset
+from ml.utils import get_gene_embeddings
+from ml.PerturbationDataset import PerturbationDataset
+from ml.VirtualCell import VirtualCell
 
 ## need to convert our data into numbers
 # our expression data is numerical but the gene names are strings
@@ -20,34 +20,6 @@ from torch.utils.data import DataLoader, Dataset
 # --> use embeddings: represent each gene as a vector of a fixed length
 # the vector reflects relationships between the genes
 
-def get_gene_embeddings(path):
-    # check is cached embeddings exist
-    cache_path = Path(os.path.join(path, "gene_to_emb.pkl"))
-    if os.path.exists(cache_path):
-        return pd.read_pickle(cache_path)
-    
-    emb = pd.read_csv(Path(os.path.join(path, "ESM2/ESM2_emb.csv")), header=None)
-
-    with open(Path(os.path.join(path, "ESM2/ESM2_genelist.txt")), 'r') as f:
-        ids = [line.strip() for line in f]
-    ids.remove('6248') # this gene was discontinued on ncbi 22-Oct-2026 and replaced w Gene ID: 84301
-
-    # then we want a dictionary that maps gene IDs to gene embedding
-    id_to_emb = {gene_id:emb.iloc[i].values for i, gene_id in enumerate(ids)}
-
-    # use the mygene package for this
-    mg = mygene.MyGeneInfo()
-    res = mg.querymany(ids, scopes="entrezgene", fields="symbol", species='human')
-
-    gene_to_id = {item["symbol"]: item["query"] for item in res}  # so we can use id_to_emb
-
-    # finally map gene to emb through the two dictionaries
-    gene_to_emb = {gene: id_to_emb[gene_to_id[gene]] for gene in gene_to_id}
-
-    # cache the embeddings
-    pd.to_pickle(gene_to_emb, cache_path)
-
-    return gene_to_emb
 
 RUN = datetime.now().strftime("%Y%m%d_%H%M%S")
 RANDOM_SEED = 42
@@ -57,50 +29,6 @@ MAX_EPOCHS = 10
 BATCH_SIZE = 256
 
 np.random.seed(RANDOM_SEED)
-
-# define class for dataset
-class PerturbationDataset(Dataset):
-    def __init__(self, ctrl_expr, pert_genes, target_expr, gene_to_emb):
-        self.ctrl_expr = torch.tensor(ctrl_expr, dtype=torch.float32)
-        self.pert_genes = pert_genes
-        self.target_expr = target_expr  # too large to convert to tensor in memory
-        self.gene_to_emb = gene_to_emb
-
-    def __len__(self):
-        return len(self.pert_genes)  # to determine how long the dataset is
-
-    def __getitem__(self, idx):  # this is ran every time a sample is called for training
-        pert_gene = self.pert_genes[idx]
-        pert_emb = torch.tensor(self.gene_to_emb[pert_gene], dtype=torch.float32)
-
-        # need to convert to tensor here as the item is called
-        target_expr = torch.from_numpy(self.target_expr[idx]).float()
-
-        # want to randomly pick ctrl samples
-        ctrl_idx = np.random.randint(0, self.ctrl_expr.size(0))
-        ctrl_expr = self.ctrl_expr[ctrl_idx]
-
-        return ctrl_expr, pert_emb, target_expr
-
-# define the model class
-class VirtualCellModel(nn.Module):
-    def __init__(self, expr_dim, emb_dim, hidden_dim):
-        super(VirtualCellModel, self).__init__()
-
-        # first layer of the model
-        # takes in the expr and emb vectors and outputs the hidden vector
-        self.fc1 = nn.Linear(expr_dim + emb_dim, hidden_dim)
-
-        # second layer/final layer
-        # takes in the previous output hidden layer and upsamples back to expr
-        self.fc2 = nn.Linear(hidden_dim, expr_dim)
-
-    def forward(self, ctrl_expr, pert_emb):
-        x = torch.cat([ctrl_expr, pert_emb], dim=1)  # concat the vectors for one large vector
-        # relu as activation function
-        x = torch.relu(self.fc1(x))  # then feed the vector into the first layer of nn
-        pred_expr = self.fc2(x)  # then feed into last layer to get final prediction vector
-        return pred_expr
 
 # load data
 print("Loading data...")
@@ -163,8 +91,8 @@ model_config = {
 
 # architecture
 # expr + emb_dim -> hidden_dim -> expr_dim
-#model = VirtualCellModel(expr_dim=expr_dim, emb_dim=emb_dim, hidden_dim=HIDDEN_DIM)
-model = VirtualCellModel(**model_config)
+#model = VirtualCell(expr_dim=expr_dim, emb_dim=emb_dim, hidden_dim=HIDDEN_DIM)
+model = VirtualCell(**model_config)
 
 # optimizer
 optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -209,8 +137,8 @@ for epoch in range(MAX_EPOCHS):
 
     # save model checkpoint
     torch.save({
-        "model_state_dict":model.state_dict(),
-        "model_config":model_config}, 
-        f"model_epoch_{RUN}.pth")
+        "model_state_dict": model.state_dict(),
+        "model_config": model_config}, 
+        f"models/model_{RUN}.pth")
 
 ### test loop
