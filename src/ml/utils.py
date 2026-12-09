@@ -2,7 +2,7 @@ import os
 import mygene
 import pandas as pd
 from pathlib import Path
-
+import numpy as np
 
 def get_gene_embeddings(path):
     # check is cached embeddings exist
@@ -32,3 +32,14 @@ def get_gene_embeddings(path):
     pd.to_pickle(gene_to_emb, cache_path)
 
     return gene_to_emb
+
+def get_pseudobulks(adata, perturbation_genes):
+
+    pert_genes = []
+    pseudobulks = []
+    for gene in perturbation_genes:
+        gene_idx = adata.obs.target_gene == gene
+        pert_genes.append(gene)
+        pseudobulks.append(adata[gene_idx].X.toarray().mean(axis=0))  # take the mean expression across all cells for this perturbation
+    
+    return np.array(pert_genes), np.stack(pseudobulks)

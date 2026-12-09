@@ -21,7 +21,7 @@ class PerturbationDataset(Dataset):
         target_expr = torch.from_numpy(self.target_expr[idx]).float()
 
         # want to randomly pick ctrl samples
-        ctrl_idx = np.random.randint(0, self.ctrl_expr.size(0))
+        ctrl_idx = torch.randint(0, self.ctrl_expr.shape[0], (1,)).item()  # randomly pick a control sample
         ctrl_expr = self.ctrl_expr[ctrl_idx]
 
         return ctrl_expr, pert_emb, target_expr
