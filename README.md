@@ -1,7 +1,7 @@
-##Modeling a Virtual Cell in Python
-The goal of this project was to learn more about pytorch by training a small neural network to predict how a cell's gene expression changes when a specific gene is perturbed. Given the average expression of unperturbed (control) cells and an embedding of the perturbed gene, the model predicts the resulting expression profile. Resources to complete this project were provided by [Maciej Piernik] via Linkedin and YouTube.
+## Modeling a Virtual Cell in Python
+The goal of this project was to learn more about pytorch by training a small neural network to predict how a cell's gene expression changes when a specific gene is perturbed. Given the average expression of unperturbed (control) cells and an embedding of the perturbed gene, the model predicts the resulting expression profile. Resources to complete this project were provided by [Maciej Piernik](https://www.youtube.com/@maciejpiernik) via Linkedin and YouTube.
 
-###Workflow
+### Workflow
 The model reads only an embedding of the gene of interest, predicts the change in expression it causes from baseline, and adds that change to the average unperturbed (control) expression.
 
 The raw count data is normalized to 10,000 per cell and then log-transformed with log1p. Only perturbed genes with an embedding are kept, and the top 2,000 highly variable genes (HVGs) are selected using training and control cells only, so the validation genes don't influence feature selection.
