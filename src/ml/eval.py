@@ -29,6 +29,6 @@ def compute_baseline_metrics(val_loader, mean_expr, device):
             batch_target_expr = batch_target_expr.to(device)
             baseline_loss += loss_fn(mean_expr.expand_as(batch_target_expr), batch_target_expr, batch_ctrl_expr) * batch_ctrl_expr.size(0)
             baseline_corr += pearson_diff_corr(mean_expr.expand_as(batch_target_expr), batch_target_expr, batch_ctrl_expr) * batch_target_expr.size(0)
-    baseline_loss += len(val_loader.dataset)
-    baseline_corr += len(val_loader.dataset)
+    baseline_loss /= len(val_loader.dataset)
+    baseline_corr /= len(val_loader.dataset)
     return baseline_loss, baseline_corr
